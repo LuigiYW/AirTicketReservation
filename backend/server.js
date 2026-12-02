@@ -6,16 +6,40 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
+// initial flights
 app.get('/flights', async (req, res) => {
     try {
         const result = await pool.query(
             'select * from flight'
         );
+        res.json(result.rows);
+    }
+    catch(error) {
+        console.error(error.message);
+        res.status(500).json({
+            error: "fail to retrieve flights"
+        });
+    }
+});
+
+// search function
+app.get('/flights/search', async (req, res) => {
+    const {from, to, date} = req.query;
+    try {
+        const result = await pool.query( // backticks not quotes
+            `select * 
+            from flight
+            where depart_airport = $1 and 
+            arrive_airport = $2 and
+            depart_date = $3 and
+            (depart_date + depart_time) > NOW()
+            order by depart_date, depart_time`,
+            [from, to, date]
+        );
         res.json(result.rows); // result.rows is an array of rows
     }
     catch(error) {
         console.error(error.message);
-
         res.status(500).json({
             error: "fail to retrieve flights"
         });
