@@ -1,11 +1,33 @@
 const express = require('express');
 const cors = require('cors');
 const pool = require('./db')
+const session = require('express-session');
+const crypto = require('crypto');
 
 const app = express();
 
-app.use(cors());
+app.use(cors({
+    origin: "http://localhost:5173",
+    credentials: true
+}));
+
 app.use(express.json());
+
+app.use(session({ 
+    name: 'airline.sid',
+    secret: process.env.SUPER_SECRET_PASSWORD,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+        secure: false,
+        maxAge: 1000 * 60 * 60
+    }
+}));
+
+function hashPassword(password) {
+    return crypto.createHash('md5').update(password).digest('hex');
+}
+
 // initial flights
 app.get('/flights', async (req, res) => {
     try {

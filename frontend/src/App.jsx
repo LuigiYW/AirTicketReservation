@@ -115,7 +115,12 @@ function App() {
         (
         <ul>
           {flights.map((flight, index) => (
-            <li key={index}> Flight {flight.flight_number}: {flight.status} </li>
+            <li key={index}>
+              Flight {flight.flight_number}: {flight.status} <br/>
+              Departure Time: {new Date(flight.depart_date).toLocaleDateString()}, {flight.depart_time} <br/>
+              Arrival Time: {new Date(flight.arrive_date).toLocaleDateString()}, {flight.arrive_time} <br/>
+              From {flight.depart_airport} To {flight.arrive_airport}
+            </li>
           ))}
         </ul>
         )
