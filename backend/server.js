@@ -28,6 +28,29 @@ function hashPassword(password) {
     return crypto.createHash('md5').update(password).digest('hex');
 }
 
+function createSession(req, role, username) {
+    return new Promise((resolve, reject) => {
+        req.session.regenerate(error => {
+            if (error) {
+                return reject(error);
+            }
+
+            req.session.user = {
+                role: role,
+                username: username
+            };
+
+            req.session.save(error => {
+                if (error) {
+                    return reject(error);
+                }
+                resolve();
+            });
+
+        });
+    });
+}
+
 // initial flights
 app.get('/flights', async (req, res) => {
     try {
@@ -68,6 +91,262 @@ app.get('/flights/search', async (req, res) => {
     }
 });
 
+// customer registration
+app.post('/register/customer', async (req, res) => {
+    try {
+        const {
+            email,
+            name,
+            password,
+            building_number,
+            street,
+            city,
+            state,
+            phone_number,
+            passport_number,
+            passport_expiration,
+            passport_country,
+            date_of_birth
+        } = req.body;
+
+        const requiredInputs = [
+            email,
+            name,
+            password,
+            building_number,
+            street,
+            city,
+            state,
+            phone_number,
+            passport_number,
+            passport_expiration,
+            passport_country,
+            date_of_birth 
+        ]
+
+        if (requiredInputs.some(
+            field => field == null || String(field).trim() == '')) {
+                return res.status(400).json({error: "FILL IN ALL FIELDS"});
+            }
+            
+        const newEmail = email.trim().toLowerCase();
+        const hashPass = hashPassword(password);
+
+        await pool.query(
+            `insert into customer (
+            email,
+            name,
+            password,
+            building_number,
+            street,
+            city,
+            state,
+            phone_number,
+            passport_number,
+            passport_expiration,
+            passport_country,
+            date_of_birth 
+            )
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            [
+                newEmail,
+                name,
+                hashPass,
+                building_number,
+                street,
+                city,
+                state,
+                phone_number,
+                passport_number,
+                passport_expiration,
+                passport_country,
+                date_of_birth 
+            ]
+        )
+        res.status(201).json({
+            message: 'customer account successfully made!'
+        })
+    }
+    catch(error){
+        console.error(error);
+        if (error.code == '23505') {
+            return res.status(409).json({ // 409 = request valid, but conflicts
+                error: 'email in use'
+            });
+        }
+        res.status(500).json({
+            error: 'failed to register customer account'
+        });
+    }
+});
+
+// staff registration
+app.post('/register/staff', async (req, res) => {
+    const sep = await pool.connect();
+    try {
+        const {
+            username,
+            airline_name,
+            password,
+            first_name,
+            last_name,
+            date_of_birth,
+            email,
+            phone_numbers
+        } = req.body;
+
+        const requiredInputs = [
+            username,
+            airline_name,
+            password,
+            first_name,
+            last_name,
+            date_of_birth,
+            email
+        ];
+
+        if (requiredInputs.some(
+            field => field == null || String(field).trim() == '')) {
+                return res.status(400).json({error: "FILL IN ALL FIELDS"});
+            }
+            
+        const hashPass = hashPassword(password);
+
+        //transaction
+        await sep.query("BEGIN");
+
+        await sep.query(
+            `insert into staff (
+            username,
+            airline_name,
+            password,
+            first_name,
+            last_name,
+            date_of_birth,
+            email
+            )
+            values ($1, $2, $3, $4, $5, $6, $7)`,
+            [
+                username,
+                airline_name,
+                hashPass,
+                first_name,
+                last_name,
+                date_of_birth,
+                email
+            ]
+        );
+
+        const phones = Array.isArray(phone_numbers) ? phone_numbers : [];
+
+        for (const phone of phones) {
+            if (phone != null && String(phone).trim() != '') {
+                await sep.query(
+                    `insert into phone (username, phone_number)
+                    values ($1, $2)`,
+                    [username, String(phone).trim()]
+                );
+            }
+        }
+
+        await sep.query('COMMIT');
+        res.status(201).json({
+            message: 'staff account successfully made!'
+        });
+    } catch(error){
+        await sep.query('ROLLBACK');
+        console.error(error);
+
+        if (error.code == '23505') {
+            return res.status(409).json({ // 409 = request valid, but conflicts
+                error: 'username in use'
+            });
+        }
+        res.status(500).json({
+            error: 'failed to register staff account'
+        });
+    } finally {
+        sep.release();
+    }
+});
+
+// customer login
+app.post('/login/customer', async (req, res) => {
+    try {
+        const {email, password} = req.body;
+        if (!email || !password) {
+            return res.status(400).json({
+                error: 'fill out both email and password fields!'
+            });
+        }
+
+        const newEmail = email.trim().toLowerCase();
+        const hashPass = hashPassword(password);
+
+        const result = await pool.query(
+            `select email
+            from customer
+            where email = $1 and password = $2`,
+            [newEmail, hashPass]
+        );
+
+        if (result.rows.length == 0) {
+            return res.status(401).json({
+                error: 'invalid email or password'
+            });
+        }
+
+        await createSession(req, 'customer', result.rows[0].email);
+        res.status(200).json({
+            message: 'customer login successful',
+            role: 'customer'
+        });
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({
+            error: 'customer login failed'
+        });
+    }
+});
+
+//staff loging
+app.post('/login/staff', async (req, res) => {
+try {
+        const {username, password} = req.body;
+        if (!username || !password) {
+            return res.status(400).json({
+                error: 'fill out both username and password fields!'
+            });
+        }
+
+        const hashPass = hashPassword(password);
+
+        const result = await pool.query(
+            `select username
+            from customer
+            where username = $1 and password = $2`,
+            [username, hashPass]
+        );
+
+        if (result.rows.length == 0) {
+            return res.status(401).json({
+                error: 'invalid username or password'
+            });
+        }
+
+        await createSession(req, 'staff', result.rows[0].username);
+        res.status(200).json({
+            message: 'staff login successful',
+            role: 'staff'
+        });
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({
+            error: 'staff login failed'
+        });
+    }
+});
+
 app.listen(3000, () => {
     console.log('http://localhost:3000')
-})
+});
