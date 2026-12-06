@@ -1,4 +1,5 @@
 import {useState, useEffect} from 'react';
+import AuthForms from './AuthForms';
 
 function App() {
   //form inputs
@@ -17,10 +18,10 @@ function App() {
         const response = await fetch(
           'http://localhost:3000/flights'
         );
-        if (!response.ok) {
-          throw new Error('couldnt get flights')
-        }
         const data = await response.json();
+        if (!response.ok) {
+            throw new Error(data.error || 'couldnt get flights')
+        }
         setFlights(data); // data is an array
       } // try
       catch(error) {
@@ -48,11 +49,11 @@ function App() {
       const response = await fetch(
         `http://localhost:3000/flights/search?${params}`
       )
-      if (!response.ok) {
-          throw new Error('couldnt get search flights')
-      }
       const data = await response.json();
       setFlights(data);
+      if (!response.ok) {
+          throw new Error(data.error || 'couldnt search flights')
+      }
     } // try
     catch(error) {
       setError(error.message)
@@ -65,6 +66,7 @@ function App() {
   return (
     <>
       <h2> Testing Flights</h2>
+      <AuthForms/>
       <h2> search for flights </h2>
 
       <form onSubmit={searchFlights}>

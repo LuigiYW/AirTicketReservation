@@ -60,7 +60,7 @@ app.get('/flights', async (req, res) => {
         res.json(result.rows);
     }
     catch(error) {
-        console.error(error.message);
+        console.error(error);
         res.status(500).json({
             error: "fail to retrieve flights"
         });
@@ -84,7 +84,7 @@ app.get('/flights/search', async (req, res) => {
         res.json(result.rows); // result.rows is an array of rows
     }
     catch(error) {
-        console.error(error.message);
+        console.error(error);
         res.status(500).json({
             error: "fail to retrieve flights"
         });
@@ -323,9 +323,9 @@ try {
 
         const result = await pool.query(
             `select username
-            from customer
+            from staff
             where username = $1 and password = $2`,
-            [username, hashPass]
+            [username.trim(), hashPass]
         );
 
         if (result.rows.length == 0) {
@@ -345,6 +345,35 @@ try {
             error: 'staff login failed'
         });
     }
+});
+
+// check if logged in
+app.get('/auth/me', (req, res) => {
+    if (!req.session.user) {
+        return res.json({
+            loggedIn: false
+        });
+    }
+    res.json({
+        loggedIn: true,
+        role: req.session.user.role,
+        username: req.session.user.username
+    });
+});
+
+// logout
+app.post('/logout', (req, res) => {
+    req.session.destroy(error => {
+        if (error) {
+            return res.status(500).json({
+                error: 'could not log out!'
+            });
+        }
+        res.clearCookie('airline.sid');
+        res.json({
+            message: 'successfully logged out!'
+        });
+    });
 });
 
 app.listen(3000, () => {
