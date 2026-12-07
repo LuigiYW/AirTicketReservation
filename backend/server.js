@@ -19,6 +19,7 @@ app.use(session({
     resave: false,
     saveUninitialized: false,
     cookie: {
+        httpOnly: true,
         secure: false,
         maxAge: 1000 * 60 * 60
     }
@@ -28,6 +29,7 @@ function hashPassword(password) {
     return crypto.createHash('md5').update(password).digest('hex');
 }
 
+// create session
 function createSession(req, role, username) {
     return new Promise((resolve, reject) => {
         req.session.regenerate(error => {
@@ -49,6 +51,33 @@ function createSession(req, role, username) {
 
         });
     });
+}
+
+// login authorization
+function requireLogin(req, res, next) {
+    if (!req.session.user) { // not logged in yet
+        return res.status(401).json({
+            error: 'must be logged in!'
+        });
+    }
+    next();
+}
+
+// role authorization
+function requireRole(role) {
+    return (req, res, next) => {
+        if (!req.session.user) {
+            return res.status(401).json({
+                error: 'must be logged in!'
+            });
+        }
+        if (req.session.user.role != role) {
+            return res.status(403).json({
+                error: 'not authorized to access this'
+            });
+        }
+        next();
+    } // return
 }
 
 // initial flights
@@ -376,6 +405,39 @@ app.post('/logout', (req, res) => {
     });
 });
 
+// customer use cases
+
+// customer view flights
+app.get('/customer/flights', requireRole('customer'), async (req, res) => {
+    try {
+        const email = req.session.user.username;
+        const result = await pool.query(
+            `select
+                id,
+                airline_name,
+                flight_number,
+                depart_date,
+                depart_time,
+                status,
+            from ticket t
+            join flight f
+                on t.airline_name = f.airline_name
+                and t.flight_number = f.flight_number
+                and t.depart_date = f.depart_date
+                and t.depart_time = f.depart_time
+            where t.customer_email = $1
+            order by f.depart_date, f.depart_time`,
+            [email]
+        )
+
+        res.json(result.rows)
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({
+            error: 'could not retrieve flights for view'
+        })
+    }
+});
 app.listen(3000, () => {
     console.log('http://localhost:3000')
 });

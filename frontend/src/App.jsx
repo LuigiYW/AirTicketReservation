@@ -2,6 +2,8 @@ import {useState, useEffect} from 'react';
 import AuthForms from './AuthForms';
 
 function App() {
+  const [user, setUser] = useState(null);
+  const [checkLoggedIn, setCheckLoggedIn] = useState(true);
   //form inputs
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -9,31 +11,62 @@ function App() {
 
   // results
   const [flights, setFlights] = useState([]); // flights is an array
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    async function getFlights() {
-      try {
-        const response = await fetch(
-          'http://localhost:3000/flights'
-        );
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.error || 'couldnt get flights')
-        }
-        setFlights(data); // data is an array
-      } // try
-      catch(error) {
-        setError(error.message)
-      }
-      finally {
-        setLoading(false);
-      }
-    }
-    getFlights(); 
-  }, [])
+    checkLogin();
+  }, []);
 
+  // checkLogin
+  async function checkLogin() {
+    try {
+      const response = await fetch(
+        `http://localhost:3000/auth/me`,
+        {
+          credentials: 'include'
+        }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'couldnt verify login')
+      }
+
+      if (data.loggedIn) {
+        setUser(data); // data has username and role
+      } else {
+        setUser(null);
+      }
+    } catch(error) {
+      console.error(error);
+      setUser(null);
+    } finally {
+      setCheckLoggedIn(false);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      const response = await fetch(
+        'http://localhost:3000/logout',
+        {
+          method: 'POST',
+          credentials: 'include'
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'couldnt logout user')
+      }
+
+      setUser(null);
+    } catch(error){
+      console.error(error);
+    }
+  }
+
+  // searchFlights
   async function searchFlights(event) {
     event.preventDefault();
     setLoading(true);
@@ -50,10 +83,10 @@ function App() {
         `http://localhost:3000/flights/search?${params}`
       )
       const data = await response.json();
-      setFlights(data);
       if (!response.ok) {
           throw new Error(data.error || 'couldnt search flights')
       }
+      setFlights(data);
     } // try
     catch(error) {
       setError(error.message)
@@ -63,73 +96,99 @@ function App() {
     }
   }
   
-  return (
-    <>
-      <h2> Testing Flights</h2>
-      <AuthForms/>
-      <h2> search for flights </h2>
+  if (checkLoggedIn) {
+    return <p> Checking login... </p>
+  }
 
-      <form onSubmit={searchFlights}>
-        <div>
-          From:
-          <input
-            type="text"
-            value={from}
-            onChange={(event) => setFrom(event.target.value)}
-            placeholder="Departure airport"
-            required
-          />
-        </div>
+  if (user == null) {
+    return (
+      <>
+        <h1> Airline Reservation System </h1>
+        <AuthForms onLoginSuccess={checkLogin}/>
 
-        <div>
-          To:
-          <input
-            type="text"
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-            placeholder="Arrival airport"
-            required
-          />
-        </div>
+        <h2> search for flights </h2>
+        <form onSubmit={searchFlights}>
+          <div>
+            From:
+            <input
+              type="text"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+              placeholder="Departure airport"
+              required
+            />
+          </div>
 
-        <div>
-          Departure Date:
-          <input
-            type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            required
-          />
-        </div>
+          <div>
+            To:
+            <input
+              type="text"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+              placeholder="Arrival airport"
+              required
+            />
+          </div>
 
-        <button type="submit">Search</button>
-      </form>
+          <div>
+            Departure Date:
+            <input
+              type="date"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+              required
+            />
+          </div>
 
-      <h2> Available flights </h2>
-      {loading ? <p>loading...</p> : null}
-      {error ? <p>Error: {error}</p> : null}
+          <button type="submit">Search</button>
+        </form>
 
-      {!loading && !error && flights.length == 0 && (
-        <p> No flights found </p>
-      )}
+        <h2> Available flights </h2>
+        {loading ? <p>loading...</p> : null}
+        {error ? <p>Error: {error}</p> : null}
 
-      {!loading && !error && flights.length > 0 && (
-        (
-        <ul>
-          {flights.map((flight, index) => (
-            <li key={index}>
-              Flight {flight.flight_number}: {flight.status} <br/>
-              Departure Time: {new Date(flight.depart_date).toLocaleDateString()}, {flight.depart_time} <br/>
-              Arrival Time: {new Date(flight.arrive_date).toLocaleDateString()}, {flight.arrive_time} <br/>
-              From {flight.depart_airport} To {flight.arrive_airport}
-            </li>
-          ))}
-        </ul>
-        )
-      )}
+        {!loading && !error && flights.length == 0 && (
+          <p> No flights found </p>
+        )}
 
-    </>
-  )
-}
+        {!loading && !error && flights.length > 0 && (
+          (
+          <ul>
+            {flights.map((flight, index) => (
+              <li key={index}>
+                Flight {flight.flight_number}: {flight.status} <br/>
+                Departure Time: {new Date(flight.depart_date).toLocaleDateString()}, {flight.depart_time} <br/>
+                Arrival Time: {new Date(flight.arrive_date).toLocaleDateString()}, {flight.arrive_time} <br/>
+                From {flight.depart_airport} To {flight.arrive_airport}
+              </li>
+            ))}
+          </ul>
+          )
+        )}
+      </>
+    )
+  }
+
+  if (user.role == 'customer') {
+    return (
+      <>
+        <h1> Customer homepage </h1>
+        <p> Welcome, {user.username}! </p>
+        <button onClick={handleLogout}> Logout </button>
+      </>
+    )
+  }
+
+  if (user.role == 'staff') {
+    return (
+      <>
+        <h1> Staff homepage </h1>
+        <p> Welcome, {user.username}! </p>
+        <button onClick={handleLogout}> Logout </button>
+      </>
+    )
+  }
+
+} // APp
 
 export default App
