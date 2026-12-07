@@ -46,6 +46,7 @@ function AuthForms({onLoginSuccess}) {
             }
             
         } catch(error) {
+            console.error(error.message);
             setMessage(error.message)
         }
     }
@@ -138,4 +139,4 @@ function AuthForms({onLoginSuccess}) {
     );
 }
 
-export default AuthForms
+export default AuthForms;

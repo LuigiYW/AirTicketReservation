@@ -96,19 +96,56 @@ app.get('/flights', async (req, res) => {
     }
 });
 
-// search function
+// search flights function
 app.get('/flights/search', async (req, res) => {
-    const {from, to, date} = req.query;
     try {
+        const {from, to, date} = req.query;
+        if (!from || !to || !date) {
+            return res.status(400).json({
+                error: "One or more fields must be filled out"
+            });
+        }
+        
+        //query
         const result = await pool.query( // backticks not quotes
-            `select * 
-            from flight
-            where depart_airport = $1 and 
-            arrive_airport = $2 and
-            depart_date = $3 and
-            (depart_date + depart_time) > NOW()
-            order by depart_date, depart_time`,
-            [from, to, date]
+            `select
+                f.airline_name,
+                f.flight_number,
+                f.depart_date,
+                f.depart_time,
+                f.arrive_date,
+                f.arrive_time,
+                f.depart_airport,
+                f.arrive_airport,
+                f.price,
+                f.status,
+                a.seats as total_seats,
+                a.seats - (
+                    select count(*)
+                    from ticket T
+                    where t.airline_name = f.airline_name
+                        and t.flight_number = f.flight_number
+                        and t.depart_date = f.depart_date
+                        and t.depart_time = f.depart_time
+                ) as available_seats
+            from flight f
+            join airplane a
+                on f.airline_name = a.airline_name
+                and f.airplane_id = a.id
+            join airport departure
+                on f.depart_airport = departure.name
+            join airport arrival
+                on f.arrive_airport = arrival.name
+            where
+                (departure.city ILIKE '%' || $1 || '%'
+                or departure.name ILIKE '%' || $1 || '%')
+                and
+                (arrival.city ILIKE '%' || $2 || '%'
+                or arrival.name ILIKE '%' || $2 || '%')
+                and f.depart_date = $3
+                and (f.depart_date + f.depart_time) > NOW()
+                `,
+            [from.trim(), to.trim(), date]
         );
         res.json(result.rows); // result.rows is an array of rows
     }
@@ -405,20 +442,18 @@ app.post('/logout', (req, res) => {
     });
 });
 
-// customer use cases
-
-// customer view flights
+// customer view flights (tickets)
 app.get('/customer/flights', requireRole('customer'), async (req, res) => {
     try {
         const email = req.session.user.username;
         const result = await pool.query(
             `select
                 id,
-                airline_name,
-                flight_number,
-                depart_date,
-                depart_time,
-                status,
+                f.airline_name,
+                f.flight_number,
+                f.depart_date,
+                f.depart_time,
+                f.status
             from ticket t
             join flight f
                 on t.airline_name = f.airline_name
@@ -438,6 +473,153 @@ app.get('/customer/flights', requireRole('customer'), async (req, res) => {
         })
     }
 });
+
+// customer purchase ticket
+app.post('/customer/purchase', requireRole('customer'), async(req, res) => {
+    const sep = await pool.connect();
+    try {
+        const {
+            airline_name,
+            flight_number,
+            depart_date,
+            depart_time,
+            card_type,
+            card_number,
+            card_name,
+            expiration
+        } = req.body;
+
+        const requiredInputs = [
+            airline_name,
+            flight_number,
+            depart_date,
+            depart_time,
+            card_type,
+            card_number,
+            card_name,
+            expiration
+        ];
+
+        if (requiredInputs.some(
+            field => field == null || String(field).trim() == '')) {
+                return res.status(400).json({error: "FILL IN ALL FIELDS"});
+        }
+        if(!['Credit', 'Debit'].includes(card_type)) {
+            return res.status(400).json({error: "Card must be credit or debit"});
+        }
+
+        await sep.query("BEGIN"); // transaciton
+        // flight
+        const flightResult = await sep.query(
+            `select
+                f.airline_name,
+                f.flight_number,
+                f.depart_date,
+                f.depart_time,
+                f.price,
+                f.status,
+                a.seats
+            from flight f
+            join airplane a
+                on f.airline_name = a.airline_name
+                and f.airplane_id = a.id
+            where f.airline_name = $1
+                and f.flight_number = $2
+                and f.depart_date = $3
+                and f.depart_time = $4
+            for update of f`,
+            [airline_name, flight_number, depart_date, depart_time]
+        );
+        if (flightResult.rows.length == 0) {
+            await sep.query('ROLLBACK');
+            return res.status(404).json({
+                error: 'flight not found'
+            })
+        }
+        const flight = flightResult.rows[0]
+
+        //check for if flight has already departed
+        const departureResult = await sep.query(
+            `select ($1::date + $2::time) > NOW() as future`,
+            [depart_date, depart_time]
+        );
+        if (!departureResult.rows[0].future) { // if not in future
+            await sep.query('ROLLBACK');
+            return res.status(400).json({
+                error: "Flight has already departed, cannot purchase ticket for it"
+            });
+        }
+
+        // count tickets / available seats
+        const ticketCountResult = await sep.query(
+            `select count(*) as ticket_count
+            from ticket
+            where airline_name = $1
+                and flight_number = $2
+                and depart_date = $3
+                and depart_time = $4`,
+            [airline_name, flight_number, depart_date, depart_time]
+        );
+        const tickets = Number( // ticket_count stored as string
+            ticketCountResult.rows[0].ticket_count
+        );
+        if (tickets >= flight.seats) { // check capacity of flight
+            await sep.query('ROLLBACK');
+            return res.status(409).json({
+                error: 'Flight is sold out, unable to purchase ticket'
+            });
+        }
+
+        // insert ticket / payment info
+        const email = req.session.user.username;
+        const ticketResult = await sep.query(
+            `insert into ticket(
+                customer_email,
+                airline_name,
+                flight_number,
+                depart_date,
+                depart_time,
+                card_type,
+                card_number,
+                card_name,
+                expiration,
+                purchase_date,
+                purchase_time
+            )
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_DATE, CURRENT_TIME)
+            returning id`,
+            [   
+                email,
+                airline_name,
+                flight_number,
+                depart_date,
+                depart_time,
+                card_type,
+                card_number,
+                card_name,
+                expiration
+            ]
+        );
+
+        await sep.query('COMMIT'); // COMMIT!!!
+        res.status(201).json({
+            message: 'Ticket purchased successfully',
+            ticket_id: ticketResult.rows[0].id,
+            seats_left: flight.seats - tickets - 1
+        })
+    } // try
+    catch(error) {
+        await sep.query('ROLLBACK');
+        console.error(error);
+        res.status(500).json({
+            error: 'could not purchase ticket'
+        })
+    }
+    finally {
+        sep.release();
+    }
+})
+
 app.listen(3000, () => {
     console.log('http://localhost:3000')
 });
