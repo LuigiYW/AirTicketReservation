@@ -61,7 +61,7 @@ function ViewFlights() {
                                 <td>{flight.id}</td>
                                 <td>{flight.airline_name}</td>
                                 <td>{flight.flight_number}</td>
-                                <td>{flight.depart_date}</td>
+                                <td>{new Date(flight.depart_date).toLocaleDateString()}</td>
                                 <td>{flight.depart_time}</td>
                                 <td>{flight.status}</td>
                             </tr>

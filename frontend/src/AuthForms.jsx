@@ -4,10 +4,14 @@ function AuthForms({onLoginSuccess}) {
     const [role, setRole] = useState('customer');
     const [mode, setMode] = useState('login');
     const [message, setMessage] = useState('');
+    const [loading, setLoading] = useState(false);
 
     async function handleSubmit(event) {
         event.preventDefault();
+        if (loading) return; // prevents double clicks
 
+        setMessage('');
+        setLoading(true);
         const formData = new FormData(event.currentTarget);
         const data = Object.fromEntries(formData.entries());
 
@@ -48,6 +52,8 @@ function AuthForms({onLoginSuccess}) {
         } catch(error) {
             console.error(error.message);
             setMessage(error.message)
+        } finally {
+            setLoading(false);
         }
     }
 
@@ -132,7 +138,7 @@ function AuthForms({onLoginSuccess}) {
                     </>
                 )}
 
-                <button type="submit"> {mode == 'register' ? 'Create Account' : 'Login'} </button>
+                <button type="submit" disable={loading}> {mode == 'register' ? 'Create Account' : 'Login'} </button>
             </form>
             <p> {message} </p>
         </>

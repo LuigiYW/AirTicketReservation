@@ -100,12 +100,36 @@ app.get('/flights', async (req, res) => {
 app.get('/flights/search', async (req, res) => {
     try {
         const {from, to, date} = req.query;
-        if (!from || !to || !date) {
+        if (!from && !to && !date) {
             return res.status(400).json({
-                error: "One or more fields must be filled out"
+                error: "Pleasee fill out at least one field"
             });
         }
         
+        //values for parameterized query
+        const values = [];
+        // conditions for query
+        const conditions = [`(f.depart_date + f.depart_time) > NOW()`];
+
+        if (from && from.trim() != '') {
+            values.push(`%${from.trim()}%`);
+            conditions.push(
+                `(departure.city ILIKE $${values.length} or departure.name ILIKE $${values.length})`
+            );
+        }
+        if (to && to.trim() != '') {
+            values.push(`%${to.trim()}%`);
+            conditions.push(
+                `(arrival.city ILIKE $${values.length} or arrival.name ILIKE $${values.length})`
+            );
+        }
+        if (date && date.trim() != '') {
+            values.push(date.trim());
+            conditions.push(
+                `(f.depart_date = $${values.length})`
+            );
+        }
+
         //query
         const result = await pool.query( // backticks not quotes
             `select
@@ -136,16 +160,9 @@ app.get('/flights/search', async (req, res) => {
                 on f.depart_airport = departure.name
             join airport arrival
                 on f.arrive_airport = arrival.name
-            where
-                (departure.city ILIKE '%' || $1 || '%'
-                or departure.name ILIKE '%' || $1 || '%')
-                and
-                (arrival.city ILIKE '%' || $2 || '%'
-                or arrival.name ILIKE '%' || $2 || '%')
-                and f.depart_date = $3
-                and (f.depart_date + f.depart_time) > NOW()
-                `,
-            [from.trim(), to.trim(), date]
+            where ${conditions.join(' and ')}
+            order by f.depart_date, f.depart_time`,
+            values
         );
         res.json(result.rows); // result.rows is an array of rows
     }
