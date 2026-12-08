@@ -68,7 +68,7 @@ function App() {
       <>
         <h1> Airline Reservation System </h1>
         <AuthForms onLoginSuccess={checkLogin}/>
-        <SearchFlights/>
+        <SearchFlights user={user}/>
       </>
     );
   }
@@ -79,7 +79,7 @@ function App() {
         <h1> Customer homepage </h1>
         <p> Welcome, {user.username}! </p>
         <ViewFlights/>
-        <SearchFlights/>
+        <SearchFlights user={user}/>
         <button onClick={handleLogout}> Logout </button>
       </>
     );
