@@ -80,23 +80,22 @@ function requireRole(role) {
     } // return
 }
 
-// initial flights
-app.get('/flights', async (req, res) => {
-    try {
-        const result = await pool.query(
-            'select * from flight'
-        );
-        res.json(result.rows);
+//get the airline staff is working for
+// no try block
+async function getAirline(username) {
+    const result = await pool.query(
+        `select airline_name
+        from staff
+        where username = $1`,
+        [username]
+    );
+    if (result.rows.length == 0) {
+        throw new Error("Staff account could not be found");
     }
-    catch(error) {
-        console.error(error);
-        res.status(500).json({
-            error: "fail to retrieve flights"
-        });
-    }
-});
+    return result.rows[0].airline_name;
+}
 
-// search flights function
+// search flights function fur customer
 app.get('/flights/search', async (req, res) => {
     try {
         const {from, to, date} = req.query;
@@ -665,7 +664,7 @@ app.post('/customer/purchase', requireRole('customer'), async(req, res) => {
                     card_name,
                     expiration
                 ]
-            );
+            ); // return ticket id
 
             purchased.push({
                 airline_name: flight.airline_name,
@@ -809,7 +808,7 @@ app.post('/customer/review', requireRole('customer'), async (req, res) => {
         );
         if (flightResult.rows.length == 0) {
             return res.status(403).json({
-                error: 'Flights can only be reviewed after they have passed'
+                error: 'Unable to retrieve flight'
             })
         }
 
@@ -851,6 +850,488 @@ app.post('/customer/review', requireRole('customer'), async (req, res) => {
         });
     }
 })
+
+// similar to search function for customer
+// view / search flights for staff
+app.get('/staff/flights', requireRole('staff'), async (req, res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+
+        const {from, to, startDate, endDate} = req.query;
+        
+        //values for parameterized query
+        const values = [airline];
+        // conditions for query
+        const conditions = [`f.airline_name = $1`];
+        // when dates not selected
+        if (!startDate && !endDate) {
+            conditions.push('f.depart_date >= CURRENT_DATE');
+            conditions.push('f.depart_date <= CURRENT_DATE+30');
+        }
+
+        if (from && from.trim() != '') {
+            values.push(`%${from.trim()}%`);
+            conditions.push(
+                `(departure.city ILIKE $${values.length} or departure.name ILIKE $${values.length})`
+            );
+        }
+        if (to && to.trim() != '') {
+            values.push(`%${to.trim()}%`);
+            conditions.push(
+                `(arrival.city ILIKE $${values.length} or arrival.name ILIKE $${values.length})`
+            );
+        }
+        if (startDate && startDate.trim() != '') {
+            values.push(startDate.trim());
+            conditions.push(
+                `(f.depart_date >= $${values.length})`
+            );
+        }
+        if (endDate && endDate.trim() != '') {
+            values.push(endDate.trim());
+            conditions.push(
+                `(f.depart_date <= $${values.length})`
+            );
+        }
+
+        //query finds flight info, seats, and tickets
+        const result = await pool.query( // backticks not quotes
+            `select
+                f.airline_name,
+                f.flight_number,
+                f.depart_date,
+                f.depart_time,
+                f.arrive_date,
+                f.arrive_time,
+                f.depart_airport,
+                f.arrive_airport,
+                f.price,
+                f.status,
+                a.seats as total_seats,
+                count(t.id)::int as tickets_sold,
+                a.seats - (count(t.id)::int) as available_seats
+            from flight f
+            join airplane a
+                on f.airline_name = a.airline_name
+                and f.airplane_id = a.id
+            left join ticket t
+                on t.airline_name = f.airline_name
+                and t.flight_number = f.flight_number
+                and t.depart_date = f.depart_date
+                and t.depart_time = f.depart_time
+            join airport departure
+                on f.depart_airport = departure.name
+            join airport arrival
+                on f.arrive_airport = arrival.name
+            where ${conditions.join(' and ')}
+            group by f.airline_name,
+                f.flight_number,
+                f.depart_date,
+                f.depart_time,
+                f.arrive_date,
+                f.arrive_time,
+                f.depart_airport,
+                f.arrive_airport,
+                f.price,
+                f.status,
+                a.seats
+            order by f.depart_date, f.depart_time`,
+            values
+        );
+
+        res.json(result.rows); // result.rows is an array of rows
+    }
+    catch(error) {
+        console.error(error);
+        res.status(500).json({
+            error: "fail to retrieve flights"
+        });
+    }
+});
+
+// staff change status of flight
+app.patch('/staff/flights/status', requireRole('staff'), async (req, res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+        const {
+            flight_number,
+            depart_date,
+            depart_time,
+            status
+        } = req.body;
+
+        // check inputs
+        if (!['On-time', 'Delayed'].includes(status) ||
+            [flight_number, depart_date, depart_time].some(
+            field => field == null || String(field).trim() == '' )) {
+                return res.status(400).json({
+                    error: 'Invalid flight information or status'
+                });
+            }
+        
+        const result = await pool.query(
+            `update flight
+            set status = $1
+            where airline_name = $2
+                and flight_number = $3
+                and depart_date = $4
+                and depart_time = $5
+            returning *`,
+            [status, airline, flight_number, depart_date, depart_time]
+        );
+
+        if (result.rows.length == 0) {
+            return res.status(404).json({
+                error: 'Flight not found'
+            })
+        }
+        res.status(201).json({
+            message: 'Flight status updated',
+            flight: result.rows[0]
+        });
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({
+            error: 'Couldnt update flight status'
+        })
+    }
+});
+
+// staff add airplane
+app.post('/staff/airplanes', requireRole('staff'), async (req, res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+        const {id, seats, manufacturer, age} = req.body;
+
+        // check valid inputs
+        if ([id, seats, manufacturer, age].some(
+            field => field == null || String(field).trim() == '') ||
+            !Number.isInteger(Number(id)) || Number(id) < 0 ||
+            !Number.isInteger(Number(seats)) || Number(seats) <= 0 ||
+            !Number.isInteger(Number(age)) || Number(age) < 0
+        ) {
+            return res.status(400).json({
+                error: 'Enter valid flight information!!'
+            });
+        }
+
+        const result = await pool.query(
+            `insert into airplane (
+                airline_name,
+                id,
+                seats,
+                manufacturer,
+                age
+            )
+            values ($1, $2, $3, $4, $5)
+            returning *`,
+            [
+                airline,
+                Number(id),
+                Number(seats),
+                manufacturer,
+                Number(age)
+            ]
+        );
+
+        const airplanes = await pool.query(
+            `select *
+            from airplane
+            where airline_name = $1
+            order by id`,
+            [airline]
+        );
+
+        res.status(201).json({
+            message: 'Airplane added successfully',
+            airplane: result.rows[0],
+            airplanes: airplanes.rows
+        })
+
+    } catch(error) {
+        console.error(error);
+        if (error.code == '23505') {
+            return res.status(409).json({
+                error: `ID already in use for an airplane this airline`
+            });
+        }
+        res.status(500).json({
+            error: 'Couldnt add airplane'
+        });
+    }
+});
+
+app.post('/staff/flights/create', requireRole('staff'), async (req, res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+
+        const {
+            flight_number,
+            depart_date,
+            depart_time,
+            arrive_date,
+            arrive_time,
+            depart_airport,
+            arrive_airport,
+            airplane_id,
+            price,
+            status
+        } = req.body
+
+        const requiredInputs = [
+            flight_number,
+            depart_date,
+            depart_time,
+            arrive_date,
+            arrive_time,
+            depart_airport,
+            arrive_airport,
+            airplane_id,
+            price,
+            status
+        ]
+
+        //check valid inputs
+        if (!['On-time', 'Delayed'].includes(status) ||
+            requiredInputs.some(field => field == null || String(field).trim() == '' ) ||
+            !Number.isInteger(Number(flight_number)) || Number(flight_number) < 0 ||
+            !Number.isInteger(Number(airplane_id)) || Number(airplane_id) < 0 ||
+            Number(price) < 0
+        ) {
+                return res.status(400).json({
+                    error: 'Enter valid flight infomration!'
+                });
+        }
+        
+        // arrival must be after departure
+        if (arrive_date + arrive_time <= depart_date + depart_time) {
+            return res.status(400).json({error: 'Arrival must be after departure'});
+        }
+
+        // find airplane associated with wanted flight
+        const airplane = await pool.query(
+            `select id
+            from airplane
+            where airline_name = $1 and id = $2`,
+            [airline, Number(airplane_id)]
+        );
+        if (airplane.rows.length == 0) {
+            return res.status(400).json({error: 'Unable to find this airplane in your airline'});
+        }
+
+        // insert flight
+        const result = await pool.query(
+            `insert into flight (
+                airline_name,
+                flight_number,
+                depart_date,
+                depart_time,
+                arrive_date,
+                arrive_time,
+                depart_airport,
+                arrive_airport,
+                airplane_id,
+                price,
+                status
+            )
+            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            returning *`,
+            [
+                airline,
+                Number(flight_number),
+                depart_date,
+                depart_time,
+                arrive_date,
+                arrive_time,
+                depart_airport,
+                arrive_airport,
+                Number(airplane_id),
+                Number(price),
+                status
+            ]
+        );
+
+        res.status(201).json({
+            message: 'Flight successfully created',
+            flight: result.rows[0]
+        })
+
+    } catch(error) {
+        console.error(error);
+        if (error.code == '23505') {
+            return res.status(409).json({
+                error: `Flight with this number, departure date and time already exists`
+            });
+        }
+
+        res.status(500).json({error: 'Couldnt create flight'});
+    }
+});
+
+// staff view ratings for flight
+app.get('/staff/flights/ratings', requireRole('staff'), async (req, res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+        const { flight_number, depart_date, depart_time} = req.query;
+        if ([airline, flight_number, depart_date, depart_time].some(
+            field => field == null || String(field).trim() == '')) {
+                return res.status(400).json({error: 'Mssing flight information'})
+        }
+
+        // find reviews
+        const result = await pool.query(
+            `select
+                r.customer_email,
+                c.name as customer_name,
+                r.rating,
+                r.comment
+            from review r
+            join customer c on r.customer_email = c.email
+            where r.airline_name = $1
+                and r.flight_number = $2
+                and r.depart_date = $3
+                and r.depart_time = $4
+            order by r.rating desc, c.name`,
+            [airline, flight_number, depart_date, depart_time]
+        )
+        // ok to have 0 reviews
+
+        // ok to have no average
+        const average = await pool.query(
+            `select
+                round(avg(rating), 2) as average_rating,
+                count(*)::int as review_count
+            from review
+            where airline_name = $1
+                and flight_number = $2
+                and depart_date = $3
+                and depart_time = $4`,
+            [airline, flight_number, depart_date, depart_time]
+        );
+
+        res.json({
+            summary: average.rows[0],
+            reviews: result.rows
+        });
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({error: 'couldnt retrieve flighr ratings'})
+    }
+});
+
+// staff gets customers from one flihgt
+app.get('/staff/flights/customers', requireRole('staff'), async (req,res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+        const { flight_number, depart_date, depart_time} = req.query;
+        if ([airline, flight_number, depart_date, depart_time].some(
+            field => field == null || String(field).trim() == '')) {
+                return res.status(400).json({error: 'Mssing flight information'})
+        }
+
+        // get customers
+        const result = await pool.query(
+            `select distinct
+                c.email.
+                c.name,
+                c.phone_number
+            from ticket t
+            join customer c on t.customer_email = c.email
+            where t.airline_name = $1
+                and t.flight_number = $2
+                and t.depart_date = $3
+                and t.depart_time = $4
+            order by c.name`,
+            [airline, flight_number, depart_date, depart_time]
+        ); // ok to have 0 customers
+
+        res.json(result.rows);
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({error: 'couldnt retrieve customers for the flight above'})
+    }
+});
+
+// get sales / ticket report!!!
+app.get('/staff/reports', requireRole('staff'), async (req,res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+        const {startDate, endDate} = req.query;
+        if ([airline, startDate, endDate].some(
+            field => field == null || String(field).trim() == '') ||
+            startDate > endDate) {
+                return res.status(400).json({error: 'Provide valid date range!'})
+        }
+
+        // get tickets and total moneys
+        const result = await pool.query(
+            `select
+                count(t.id)::int as tickets_sold,
+                coalesce(sum(f.price), 0)::numeric(10,2) as total_revenue
+            from ticket t
+            join flight f
+                on t.airline_name = f.airline_name
+                and t.flight_number = f.flight_number
+                and t.depart_date = f.depart_date
+                and t.depart_time = f.depart_time
+            where t.airline_name = $1
+                and t.purchase_date between $2 and $3`,
+            [airline, startDate, endDate]
+        );
+        res.json(result.rows[0]);
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({error:'could not receive sales report'})
+    }
+})
+
+// staff monthly report sales
+app.get('/staff/report/monthly', requireRole('staff'), async (req,res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+        const year = Number(req.query.year);
+
+        if(!Number.isInteger(year) || year < 2000 || year > 2200) {
+            return res.status(400).json({error:'provide a valid year!'})
+        }
+
+        // get month and tickets sold in each month
+        const result = await pool.query(
+            `select
+                extract(month from purchase_date)::int as month,
+                count(*)::int as tickets_sold
+            from ticket
+            where airline_name = $1
+                and extract(year from purchase_date) = $2
+            group by extract(month from purchase_date)
+            order by month`,
+            [airline, year]
+        );
+        res.json(result.rows);
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({error:'could not retrieve monthly sales report'})
+    }
+});
+
+//staff get airplanes
+app.get('/staff/airplanes', requireRole('staff'), async (req,res) => {
+    try {
+        const airline = await getAirline(req.session.user.username);
+
+        const result = await pool.query(
+            `select id, seats, manufacturer, age
+            from airplane
+            where airline_name = $1
+            order by id`,
+            [airline]
+        )
+        res.json(result.rows);
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({error:'could not retrieve flights from aiarline'})
+    }
+});
 
 app.listen(3000, () => {
     console.log('http://localhost:3000')
