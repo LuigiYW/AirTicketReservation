@@ -2,6 +2,7 @@ import {useState, useEffect} from 'react';
 import AuthForms from './AuthForms';
 import ViewFlights from './ViewFlights';
 import SearchFlights from './SearchFlights';
+import ReviewFlights from './ReviewFlights';
 
 function App() {
   const [user, setUser] = useState(null);
@@ -79,6 +80,7 @@ function App() {
         <h1> Customer homepage </h1>
         <p> Welcome, {user.username}! </p>
         <ViewFlights/>
+        <ReviewFlights/>
         <SearchFlights user={user}/>
         <button onClick={handleLogout}> Logout </button>
       </>

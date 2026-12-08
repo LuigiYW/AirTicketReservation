@@ -504,15 +504,17 @@ app.post('/customer/purchase', requireRole('customer'), async(req, res) => {
             card_name,
             expiration
         } = req.body;
-
+            
         // check all fields
         if (
             !Array.isArray(flights) ||
             flights.length == 0 ||
-            !card_type ||
-            !card_number ||
-            !card_name ||
-            !expiration
+            [card_type,
+            card_number,
+            card_name,
+            expiration].some(field =>
+                field == null || String(field).trim() == ''
+            )
         ) {
             return res.status(400).json({
                 error: "select at least one flight and fill out all card information"
@@ -691,6 +693,162 @@ app.post('/customer/purchase', requireRole('customer'), async(req, res) => {
     }
     finally {
         sep.release();
+    }
+});
+
+// customer view previous flights
+app.get('/customer/flights/previous', requireRole('customer'), async(req, res) => {
+    try {
+        const email = req.session.user.username;
+        // left join makes sure left table (flight) has all its tuples guaranteed
+        const result = await pool.query(
+            `select
+                f.airline_name,
+                f.flight_number,
+                f.depart_date,
+                f.depart_time,
+                f.arrive_date,
+                f.arrive_time,
+                f.depart_airport,
+                f.arrive_airport,
+                f.status,
+                r.rating,
+                r.comment
+            from flight f
+            left join review r
+                on r.airline_name = f.airline_name
+                and r.flight_number = f.flight_number
+                and r.depart_date = f.depart_date
+                and r.depart_time = f.depart_time
+                and r.customer_email = $1
+            where (f.arrive_date + f.arrive_time) < NOW()
+                and exists (
+                    select *
+                    from ticket t
+                    where t.customer_email = $1
+                        and t.airline_name = f.airline_name
+                        and t.flight_number = f.flight_number
+                        and t.depart_date = f.depart_date
+                        and t.depart_time = f.depart_time
+                )
+            order by f.depart_date desc, f.depart_time desc`,
+            [email]
+        );
+        res.json(result.rows);
+
+    } catch(error) {
+        console.error(error);
+        res.status(500).json({
+            error: 'could not retrieve previous flights'
+        });
+    }
+});
+
+// customer review submit
+app.post('/customer/review', requireRole('customer'), async (req, res) => {
+    try {
+        const {
+            airline_name,
+            flight_number,
+            depart_date,
+            depart_time,
+            rating,
+            comment
+        } = req.body;
+        const email = req.session.user.username;
+
+        const requiredInputs = [
+            airline_name,
+            flight_number,
+            depart_date,
+            depart_time,
+            rating
+        ]
+        if (requiredInputs.some(field => // enforce
+            field == null || String(field).trim() == '' 
+        )) {
+            return res.status(400).json({
+                error: 'Missing required information for review'
+            })
+        }
+
+        // check rating
+        const numRating = Number(rating);
+        if (!Number.isInteger(numRating) || numRating < 0 || numRating > 10) {
+            return res.status(400).json({
+                error: 'Rating must be integer between 0 and 10'
+            });
+        }
+
+        // check comment
+        if (comment != null && (typeof comment != 'string' || comment.length > 500)) {
+            return res.status(400).json({
+                error: 'Comment must be 500 characters or lower.'
+            });
+        }
+
+        // check customer purchased flight AND it was in past
+        const flightResult = await pool.query(
+            `select *
+            from flight f
+            where f.airline_name = $1
+                and f.flight_number = $2
+                and f.depart_date = $3
+                and f.depart_time = $4
+                and (f.arrive_date + f.arrive_time < NOW())
+                and exists (
+                    select *
+                    from ticket t
+                    where t.customer_email = $5
+                        and t.airline_name = f.airline_name
+                        and t.flight_number = f.flight_number
+                        and t.depart_date = f.depart_date
+                        and t.depart_time = f.depart_time
+                )`,
+            [airline_name, flight_number, depart_date, depart_time, email]
+        );
+        if (flightResult.rows.length == 0) {
+            return res.status(403).json({
+                error: 'Flights can only be reviewed after they have passed'
+            })
+        }
+
+        // actual insert
+        await pool.query(
+            `insert into review (
+                customer_email,
+                airline_name,
+                flight_number,
+                depart_date,
+                depart_time,
+                rating,
+                comment
+            )
+            values ($1, $2, $3, $4, $5, $6, $7)`,
+            [   email,
+                airline_name,
+                flight_number,
+                depart_date,
+                depart_time,
+                rating,
+                comment || null
+            ]
+        );
+
+        res.status(201).json({
+            message: "review successfully submitted!"
+        })
+
+    } catch(error) {
+        console.error(error);
+        if (error.code == '23505') {
+            return res.status(409).json({ // 409 = request valid, but conflicts
+                error: 'this flight has already been reviewed by you'
+            });
+        }
+        res.status(500).json({
+            error: 'could not submit review'
+        });
     }
 })
 
