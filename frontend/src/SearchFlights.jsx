@@ -23,6 +23,9 @@ function SearchFlights({user}) {
     const [purchaseError, setPurchaseError] = useState('');
     const [purchaseMessage, setPurchaseMessage] = useState('');
 
+    //navbar
+
+
     // selecting flights
     function getFlightKey(flight) {
         return `${flight.airline_name},${flight.flight_number},${flight.depart_date},${flight.depart_time}`
