@@ -3,6 +3,7 @@ import AuthForms from './AuthForms';
 import ViewFlights from './ViewFlights';
 import SearchFlights from './SearchFlights';
 import ReviewFlights from './ReviewFlights';
+import StaffDashboard from './StaffDashboard';
 
 function App() {
   const [user, setUser] = useState(null);
@@ -92,6 +93,8 @@ function App() {
       <>
         <h1> Staff homepage </h1>
         <p> Welcome, {user.username}! </p>
+        <StaffDashboard/>
+        <br/>
         <button onClick={handleLogout}> Logout </button>
       </>
     );

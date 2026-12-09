@@ -864,7 +864,7 @@ app.get('/staff/flights', requireRole('staff'), async (req, res) => {
         // conditions for query
         const conditions = [`f.airline_name = $1`];
         // when dates not selected
-        if (!startDate && !endDate) {
+        if (!from && !to && !startDate && !endDate) {
             conditions.push('f.depart_date >= CURRENT_DATE');
             conditions.push('f.depart_date <= CURRENT_DATE+30');
         }
@@ -905,6 +905,7 @@ app.get('/staff/flights', requireRole('staff'), async (req, res) => {
                 f.arrive_time,
                 f.depart_airport,
                 f.arrive_airport,
+                f.airplane_id,
                 f.price,
                 f.status,
                 a.seats as total_seats,
@@ -932,6 +933,7 @@ app.get('/staff/flights', requireRole('staff'), async (req, res) => {
                 f.arrive_time,
                 f.depart_airport,
                 f.arrive_airport,
+                f.airplane_id,
                 f.price,
                 f.status,
                 a.seats
@@ -1108,6 +1110,15 @@ app.post('/staff/flights/create', requireRole('staff'), async (req, res) => {
             return res.status(400).json({error: 'Arrival must be after departure'});
         }
 
+        //departure must be after now
+        const checkTime = await pool.query(
+            `select ($1::date + $2::time) > NOW() as future`,
+            [depart_date, depart_time]
+        );
+        if (checkTime.rows[0].future) {
+            return res.status(400).json({error: 'Departure must be in the future!'});
+        }
+
         // find airplane associated with wanted flight
         const airplane = await pool.query(
             `select id
@@ -1232,7 +1243,7 @@ app.get('/staff/flights/customers', requireRole('staff'), async (req,res) => {
         // get customers
         const result = await pool.query(
             `select distinct
-                c.email.
+                c.email,
                 c.name,
                 c.phone_number
             from ticket t
@@ -1286,7 +1297,7 @@ app.get('/staff/reports', requireRole('staff'), async (req,res) => {
 })
 
 // staff monthly report sales
-app.get('/staff/report/monthly', requireRole('staff'), async (req,res) => {
+app.get('/staff/reports/monthly', requireRole('staff'), async (req,res) => {
     try {
         const airline = await getAirline(req.session.user.username);
         const year = Number(req.query.year);
