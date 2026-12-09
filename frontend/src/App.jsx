@@ -8,6 +8,7 @@ import StaffDashboard from './StaffDashboard';
 function App() {
   const [user, setUser] = useState(null);
   const [checkLoggedIn, setCheckLoggedIn] = useState(true);
+  const [refreshView, setRefreshView] = useState(0);
 
   useEffect(() => {
     checkLogin();
@@ -80,9 +81,11 @@ function App() {
       <>
         <h1> Customer homepage </h1>
         <p> Welcome, {user.username}! </p>
-        <ViewFlights/>
+        <ViewFlights refresh={refreshView}/>
         <ReviewFlights/>
-        <SearchFlights user={user}/>
+        <SearchFlights 
+          user={user} 
+          purchaseSuccess={() => setRefreshView(prev=>prev+1)}/>
         <button onClick={handleLogout}> Logout </button>
       </>
     );

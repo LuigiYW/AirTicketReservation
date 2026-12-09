@@ -141,7 +141,7 @@ function ReviewFlights() {
                                             <td>{flight.airline_name}</td>
                                             <td>{flight.flight_number}</td>
                                             <td>{flight.depart_airport} to {flight.arrive_airport}</td>
-                                            <td>{flight.depart_date}</td>
+                                            <td>{new Date(flight.depart_date).toLocaleDateString()}</td>
                                             <td>{flight.status}</td>
                                             <td>
                                                 <button onClick={() => toggleFlight(flight)}>

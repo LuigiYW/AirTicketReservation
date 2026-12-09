@@ -120,7 +120,7 @@ function AuthForms({onLoginSuccess}) {
                             Birth date:
                             <input name="date_of_birth" type="date" placeholder="Birth date" required/>
                         </label>
-                        <input name="phone_numbers" placeholder="Phone Numbers (Separate by comma)"/>
+                        <input name="phone_numbers" placeholder="Phone Numbers (Separate by comma)" required/>
                     </>
                 )}
 
@@ -138,7 +138,7 @@ function AuthForms({onLoginSuccess}) {
                     </>
                 )}
 
-                <button type="submit" disable={loading}> {mode == 'register' ? 'Create Account' : 'Login'} </button>
+                <button type="submit" disabled={loading}> {mode == 'register' ? 'Create Account' : 'Login'} </button>
             </form>
             <p> {message} </p>
         </>

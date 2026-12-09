@@ -1,6 +1,6 @@
 import {useState} from 'react';
 
-function SearchFlights({user}) {
+function SearchFlights({user, purchaseSuccess}) {
     // used to find flights
     const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
@@ -89,6 +89,7 @@ function SearchFlights({user}) {
             }
             setPurchaseMessage(data.message);
 
+            // goes thorugh each flight and updates its seats
             function updateSeats(list) {
                 return list.map(flight => {
                     const purchased = data.purchased.find(
@@ -102,7 +103,9 @@ function SearchFlights({user}) {
             setFlights(previous => updateSeats(previous));
             setReturnFlights(previous => updateSeats(previous));
             setSelectedFlights([]);
-
+            if (purchaseSuccess) { // to refresh ViewFlights
+                purchaseSuccess();
+            }
         } catch(error) {
             console.error(error.message);
             setPurchaseError(error.message);
@@ -330,7 +333,7 @@ function SearchFlights({user}) {
             {!loading && !error && searched && flights.length == 0 && (
                 <p>No departing flights found.</p>
             )}
-            {!loading && !error && searched && returnFlights.length == 0 &&  (
+            {!loading && !error && searched && tripType == 'round-trip' && returnFlights.length == 0 &&  (
                 <p>No arriving flights found.</p>
             )}
 

@@ -1,6 +1,6 @@
 import {useState, useEffect} from 'react';
 
-function ViewFlights() {
+function ViewFlights({refresh}) {
     const [flights, setFlights] = useState([]); // flights is an array
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -29,7 +29,7 @@ function ViewFlights() {
 
     useEffect(() => {
         getFlights();
-    }, [])
+    }, [refresh])
 
     if (loading) {
         return <p> Loading flights... </p>
