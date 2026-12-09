@@ -59,6 +59,7 @@ function ReviewFlights() {
         setReviewMessage('');
     }
 
+    // submit review
     async function submitReview(event, flight) {
         event.preventDefault();
         setReviewError('');

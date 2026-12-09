@@ -998,7 +998,7 @@ app.patch('/staff/flights/status', requireRole('staff'), async (req, res) => {
 });
 
 // staff add airplane
-app.post('/staff/airplanes', requireRole('staff'), async (req, res) => {
+app.post('/staff/airplanes/create', requireRole('staff'), async (req, res) => {
     try {
         const airline = await getAirline(req.session.user.username);
         const {id, seats, manufacturer, age} = req.body;
