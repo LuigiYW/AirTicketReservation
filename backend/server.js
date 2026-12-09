@@ -1036,18 +1036,9 @@ app.post('/staff/airplanes/create', requireRole('staff'), async (req, res) => {
             ]
         );
 
-        const airplanes = await pool.query(
-            `select *
-            from airplane
-            where airline_name = $1
-            order by id`,
-            [airline]
-        );
-
         res.status(201).json({
             message: 'Airplane added successfully',
             airplane: result.rows[0],
-            airplanes: airplanes.rows
         })
 
     } catch(error) {
