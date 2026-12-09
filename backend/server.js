@@ -1106,7 +1106,7 @@ app.post('/staff/flights/create', requireRole('staff'), async (req, res) => {
             `select ($1::date + $2::time) > NOW() as future`,
             [depart_date, depart_time]
         );
-        if (checkTime.rows[0].future) {
+        if (!checkTime.rows[0].future) {
             return res.status(400).json({error: 'Departure must be in the future!'});
         }
 
